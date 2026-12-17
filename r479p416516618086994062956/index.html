@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en-us">
+  <head>
+    <style>
+      html:root, html > body { background: #1c2856; }
+      #ui > .menu-ui.loading-screen { background-color: #1c2856; }
+      html #transition-layer { background-color: #1c2856; }
+      #ui .loading-ui > div { width: min(600px, calc(100% - 32px)); }
+      #ui .loading-ui > div > div { width: auto; }
+      #ui .menu-ui > .warning-message { max-width: min(90%, 900px); font-size: clamp(1rem, 3.2vmin, 26px); overflow-wrap: anywhere; }
+      #ui .menu-ui > .warning-message > a { max-width: 100%; }
+      #p0lytrac-attribution { margin: .55em 0 0; font-size: .75em; }
+      #p0lytrac-attribution a { color: inherit; pointer-events: auto; }
+    </style>
+    <script>(function installLauncherGame(allowedOrigins) {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const origin = params.get('parent');
+  const key = params.get('key');
+  if (parent === window || !origin || !key) return;
+
+  if (allowedOrigins.includes(origin) && /^[a-f0-9-]{36}$/.test(key)) {
+    let race, handleSettings, settingsOpen = false;
+    window.__p0lytracRaceControls = {
+      register(controller, handler) {
+        race = controller;
+        handleSettings = handler;
+      },
+      unregister(controller) {
+        if (race === controller) race = handleSettings = null;
+      },
+      settingsOpen: () => settingsOpen
+    };
+    window.addEventListener('message', event => {
+      if (event.source !== parent || event.origin !== origin || event.data?.key !== key) return;
+      const { state } = event.data;
+      if (state !== 'settings-open' && state !== 'settings-close') return;
+      const open = state === 'settings-open';
+      if (settingsOpen === open) return;
+      settingsOpen = open;
+      window.dispatchEvent(new Event('p0lytrac-release-controls'));
+      handleSettings?.(open);
+    });
+  }
+
+  const send = state => parent.postMessage({ key, state }, origin);
+  let resources, watch, finished, splashShown, resourceFinished;
+  function finish(state) {
+    if (finished) return;
+    finished = true;
+    clearInterval(watch);
+    resources?.disconnect();
+    window.removeEventListener('error', checkScript, true);
+    send(state);
+  }
+  function checkScript(event) {
+    if (event.target?.matches?.('script[data-pt-boot-critical]')) finish('failed');
+  }
+  if (globalThis.PerformanceObserver?.supportedEntryTypes?.includes('resource')) {
+    resources = new PerformanceObserver(() => { resourceFinished = true; });
+    resources.observe({ type: 'resource', buffered: true });
+  }
+  window.addEventListener('error', checkScript, true);
+  watch = setInterval(() => {
+    if (document.querySelector('#ptStartupFailure:not([hidden]), #ui .error-ui')) {
+      finish('failed');
+      return;
+    }
+    const loading = document.querySelector('#ui > .menu-ui.loading-screen > .loading-ui');
+    const screen = document.querySelector('#screen');
+    const transition = document.querySelector('#transition-layer');
+    const unmasked = transition && Number(getComputedStyle(transition).opacity) < .05;
+    const playable = document.querySelector('#ui > .game-ui > .game-toolbar-ui, #ui > .menu-ui .main-buttons-container:not(.hidden) button');
+    const nativePrompt = document.querySelector('dialog.message-box-ui[open], #ui .news-popup-ui');
+    if (!loading && (playable || nativePrompt) && screen?.width > 0 && unmasked) {
+      finish('ready');
+    } else if (loading && !splashShown && getComputedStyle(loading).display !== 'none' && loading.getBoundingClientRect().height > 0) {
+      splashShown = true;
+      send('splash');
+    } else if (resourceFinished) {
+      resourceFinished = false;
+      send('progress');
+    }
+  }, 100);
+  send('progress');
+})(["https://p0lytrac.pages.dev"]);</script>
+    <script>(function saveFrame(portableSaves, allowedOrigins) {
+  const saves = portableSaves();
+  const params = new URLSearchParams(location.hash.slice(1));
+  const origin = params.get('parent');
+  const key = params.get('key');
+  const brokered = parent !== window && allowedOrigins.includes(origin) && /^[a-f0-9-]{36}$/.test(key ?? '');
+  const send = (state, detail = {}) => {
+    if (brokered) parent.postMessage({ key, state, ...detail }, origin);
+  };
+  const incoming = brokered ? new Promise(resolve => {
+    const timer = setTimeout(() => finish({ timedOut: true }), 1500);
+    function finish(result) {
+      clearTimeout(timer);
+      window.removeEventListener('message', receive);
+      resolve(result);
+    }
+    function receive(event) {
+      if (event.source === parent && event.origin === origin &&
+          event.data?.key === key && event.data.state === 'save-prepare') finish({ backup: event.data.backup });
+    }
+    window.addEventListener('message', receive);
+    send('save-hello');
+  }) : Promise.resolve({});
+
+  async function validateTrack(code, name, nativeDecode, decodeTrackBytes) {
+    async function inflate(data, max) {
+      const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+      const output = new Uint8Array(max);
+      let used = 0;
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return output.subarray(0, used);
+          if (used + value.length > max) throw Error('Custom track exceeds the restore size limit');
+          output.set(value, used);
+          used += value.length;
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+    }
+    if (!code.startsWith('PolyTrack2')) throw Error('Unsupported custom track format');
+    const outerBytes = decodeTrackBytes(code.slice(10));
+    if (!outerBytes) throw Error('Invalid custom track code');
+    const inner = new TextDecoder('utf-8', { fatal: true }).decode(await inflate(outerBytes, 512 * 1024));
+    const innerBytes = decodeTrackBytes(inner);
+    if (!innerBytes) throw Error('Invalid compressed custom track');
+    await inflate(innerBytes, 512 * 1024);
+    if (!nativeDecode(code, name)) throw Error('A custom track could not be decoded');
+  }
+
+  async function apply(db, backup, nativeDecode, decodeTrackBytes) {
+    const pending = await saves.update(db, 'pending');
+    if (pending && backup && JSON.stringify(pending) !== JSON.stringify(backup)) {
+      return { message: 'An earlier restore is pending. Restart first to recover it.', blocked: true };
+    }
+    const desired = pending ?? backup;
+    if (!desired) return {};
+    let journaled = Boolean(pending);
+    try {
+      const plan = saves.restorePlan(localStorage, desired);
+      if (plan.conflicts) {
+        return { message: `Restore stopped. ${plan.conflicts} save entries differ. This mirror kept its existing values.`, blocked: true };
+      }
+      const trackPrefix = 'polytrack_v5_prod_track_';
+      for (const [name, raw] of plan.writes) {
+        if (name.startsWith(trackPrefix)) {
+          await validateTrack(JSON.parse(raw).data, name.slice(trackPrefix.length), nativeDecode, decodeTrackBytes);
+        }
+      }
+      // Check again after async validation, before journaling.
+      const checked = saves.restorePlan(localStorage, desired);
+      if (checked.conflicts || JSON.stringify(checked.writes) !== JSON.stringify(plan.writes)) {
+        return { message: 'Save changed during restore. Restart to try again.', blocked: true };
+      }
+      if (plan.writes.length) {
+        await saves.update(db, 'pending', () => desired);
+        journaled = true;
+        // Check every key before applying the first write.
+        const latest = saves.restorePlan(localStorage, desired);
+        if (latest.conflicts || JSON.stringify(latest.writes) !== JSON.stringify(plan.writes)) {
+          return { message: 'Save changed during restore. The recovery copy was kept.', blocked: true };
+        }
+        saves.writePlan(localStorage, plan.writes);
+      }
+      if (pending || plan.writes.length) await saves.update(db, 'pending', () => null);
+      return { message: plan.writes.length || pending ? 'Saved progress restored on this mirror.' : 'This mirror already has the backup entries.' };
+    } catch (error) {
+      return {
+        message: journaled ? 'Restore interrupted. Some missing entries may have been added. The recovery copy was kept. Free browser space or close other game tabs, then restart.' :
+          `Restore stopped before writing. ${error.message || 'Save storage is unavailable.'}`,
+        blocked: true
+      };
+    }
+  }
+
+  let previous;
+  function capture(force = false) {
+    try {
+      const backup = saves.read(localStorage);
+      const fingerprint = JSON.stringify(backup);
+      if (force || fingerprint !== previous) send('save-capture', { backup });
+      previous = fingerprint;
+    } catch {
+      if (force || previous !== null) send('save-unavailable');
+      previous = null;
+    }
+  }
+
+  window.__p0lytracBeforeGame = async (nativeDecode, decodeTrackBytes) => {
+    const { backup, timedOut } = await incoming;
+    let result = {};
+    try {
+      const locks = navigator.locks;
+      if (!locks) throw Error('Browser save locking is unavailable');
+      const db = await saves.openStore(indexedDB, 'p0lytrac-restore-v1');
+      try {
+        if (backup || await saves.update(db, 'pending')) {
+          result = await locks.request('p0lytrac-game-save-v1', { ifAvailable: true }, lock => lock
+            ? apply(db, backup ? saves.clean(backup) : null, nativeDecode, decodeTrackBytes)
+            : { message: 'Restore deferred. Close the other game tab on this mirror and retry.', blocked: true });
+        }
+      } finally {
+        db.close();
+      }
+      await new Promise((resolve, reject) => {
+        // Keep the shared lock for this document's lifetime, including a back/forward cache visit.
+        locks.request('p0lytrac-game-save-v1', { mode: 'shared' }, () => {
+          resolve();
+          return new Promise(() => {});
+        }).catch(reject);
+      });
+      const entries = JSON.parse(localStorage.getItem(saves.importedBests) ?? '[]');
+      const bests = new Map(entries);
+      window.__p0lytracBestTime = id => bests.get(id);
+    } catch {
+      result = { message: 'Save storage is unavailable. Automatic restore was skipped.', blocked: true };
+    }
+    if (timedOut) result = { message: 'Save connection timed out. Automatic restore was skipped; the launcher recovery copy was kept. Restart to retry.', blocked: true };
+    send('save-prepared', result);
+    if (brokered) {
+      window.addEventListener('message', event => {
+        if (event.source === parent && event.origin === origin && event.data?.key === key &&
+            event.data.state === 'save-read') capture(true);
+      });
+      setInterval(() => {
+        if (document.visibilityState === 'visible') capture();
+      }, 1000);
+    }
+  };
+})(function portableSaves() {
+  const limit = 3 * 1024 * 1024;
+  const prefix = 'polytrack_v5_prod_';
+  const importedBests = 'p0lytrac-portable-bests-v1';
+  const music = prefix + 'is_music_enabled';
+  const settings = prefix + 'settings';
+  const bindings = prefix + 'key_bindings';
+  const unlocks = prefix + 'unlocked_car_styles';
+  const preferences = /^(?:polytrack-0\.6\.2-(?:reduced-effects|pb-podiums|pb-podiums-verified-only|compact-ranked|show-racer-codes|plain-racer-themes)|polytrack-0\.6\.3-(?:unplayed-player-counts|compact-track-data))$/;
+  const track = /^polytrack_v5_prod_track_[^\u0000-\u001f]{1,256}$/;
+  const record = /^polytrack_v5_prod_record_(\d+)_(?:default|undeterministic)_([a-f0-9]{64})$/;
+  const trackId = /^[a-f0-9]{64}$/;
+  const validTime = value => Number.isSafeInteger(value) && value > 0 && value <= 86_400_000;
+  const entryKey = key => [music, settings, bindings, unlocks].includes(key) ||
+    preferences.test(key) || key === 'polytrack-keep-community-search-v1' ||
+    key === 'polytrack-0.6.2-ui-font-scale' || key === 'polytrack-0.6.2-rp-decimals' || track.test(key);
+  const tuple = (value, length) => Array.isArray(value) && value.length === length;
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const exact = (value, keys) => plain(value) && Object.keys(value).length === keys.length &&
+    keys.every(key => Object.hasOwn(value, key));
+  const bounded = (value, pattern, size) => typeof value === 'string' && value.length <= size && pattern.test(value);
+  const asJson = raw => JSON.parse(raw);
+
+  function validEntry(key, raw) {
+    if (typeof raw !== 'string' || raw.length > limit) return false;
+    if (key === music) return /^(true|false)$/.test(raw);
+    if (preferences.test(key)) return /^(0|1)$/.test(raw);
+    if (key === 'polytrack-keep-community-search-v1') return /^(on|off)$/.test(raw);
+    if (key === 'polytrack-0.6.2-rp-decimals') return /^[234]$/.test(raw);
+    if (key === 'polytrack-0.6.2-ui-font-scale') return /^\d{2,3}$/.test(raw) && +raw >= 85 && +raw <= 125;
+    const value = asJson(raw);
+    if (key === settings || key === bindings) {
+      return Array.isArray(value) && value.length <= 128 && value.every(row => tuple(row, 2) &&
+        bounded(row[0], /^[A-Za-z][A-Za-z0-9]*$/, 48) &&
+        (key === settings ? bounded(row[1], /^[A-Za-z0-9._-]+$/, 48) :
+          tuple(row[1], 2) && row[1].every(code => code === null || bounded(code, /^[A-Za-z0-9]+$/, 48))));
+    }
+    if (key === unlocks) {
+      return exact(value, ['patterns', 'rims', 'exhausts']) && Object.values(value).every(items =>
+        Array.isArray(items) && items.length <= 256 &&
+        items.every(id => Number.isInteger(id) && id >= 0 && id < 256));
+    }
+    return track.test(key) && exact(value, ['data', 'saveTime']) &&
+      bounded(value.data, /^PolyTrack2[A-Za-z0-9]{12,}$/, limit) &&
+      Number.isSafeInteger(value.saveTime) && value.saveTime >= 0;
+  }
+
+  function clean(value) {
+    if (!exact(value, ['format', 'version', 'entries', 'bests']) || value.format !== 'p0lytrac-save' ||
+        value.version !== 1 || !Array.isArray(value.entries) || value.entries.length > 2048 ||
+        !Array.isArray(value.bests) || value.bests.length > 4096) throw Error('Unsupported save format');
+    const entries = new Map();
+    const bests = new Map();
+    let size = 0;
+    for (const row of value.entries) {
+      if (!tuple(row, 2) || typeof row[0] !== 'string' || !entryKey(row[0]) || entries.has(row[0]) ||
+          !validEntry(...row)) throw Error('Invalid save entry');
+      size += row[0].length + row[1].length;
+      if (size > limit) throw Error('Save exceeds the portable size limit');
+      entries.set(...row);
+    }
+    for (const row of value.bests) {
+      if (!tuple(row, 2) || typeof row[0] !== 'string' || !trackId.test(row[0]) ||
+          !validTime(row[1]) || bests.has(row[0])) throw Error('Invalid personal best');
+      bests.set(...row);
+    }
+    const result = make(entries, bests);
+    if (new TextEncoder().encode(JSON.stringify(result)).length > limit) throw Error('Save exceeds the portable size limit');
+    return result;
+  }
+
+  function make(entries, bests) {
+    const ordered = map => [...map].sort(([left], [right]) => left < right ? -1 : Number(left !== right));
+    return { format: 'p0lytrac-save', version: 1, entries: ordered(entries), bests: ordered(bests) };
+  }
+
+  function read(storage) {
+    const entries = new Map();
+    const bests = new Map();
+    function addBest(id, time) {
+      if (typeof id === 'string' && trackId.test(id) && validTime(time) && time < (bests.get(id) ?? Infinity)) {
+        bests.set(id, time);
+      }
+    }
+    const sidecar = asJson(storage.getItem(importedBests) ?? '[]');
+    if (!Array.isArray(sidecar)) throw Error('Invalid local personal bests');
+    for (const [id, time] of sidecar) addBest(id, time);
+    const slot = asJson(storage.getItem(prefix + 'user_slot') ?? '0');
+    const account = storage.getItem('polytrack-0.6.2-active-account-id') ||
+      storage.getItem('polytrack-0.6.2-guest-account-id');
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index);
+      if (!key) continue;
+      const raw = storage.getItem(key);
+      if (raw === null) continue;
+      if (entryKey(key)) entries.set(key, raw);
+      const match = record.exec(key);
+      if (match && Number(match[1]) === slot) {
+        try { addBest(match[2], asJson(raw)?.frames); } catch { /* Unreadable native row. */ }
+      }
+    }
+    if (account && trackId.test(account)) {
+      const rows = asJson(storage.getItem('polytrack-0.6.2-local-race-results-v1') ?? '[]');
+      if (Array.isArray(rows)) for (const row of rows) {
+        if ((row.accountId || row.userId) !== account) continue;
+        const frames = Number(row.time?.numberOfFrames || row.numberOfFrames || row.frames || row.raceTimeFrames);
+        const time = Number(row.timeMs || row.recordTimeMs);
+        addBest(row.trackId, Math.round(row.timingVersion >= 2 ? time || frames : frames || time));
+      }
+    }
+    return clean(make(entries, bests));
+  }
+
+  function restorePlan(storage, backup) {
+    const incoming = clean(backup);
+    const current = read(storage);
+    const entries = new Map(current.entries);
+    const bests = new Map(current.bests);
+    const conflicts = incoming.entries.filter(([key, raw]) => entries.has(key) && entries.get(key) !== raw).length +
+      incoming.bests.filter(([id, time]) => bests.has(id) && bests.get(id) !== time).length;
+    if (conflicts) return { conflicts, writes: [] };
+    const writes = incoming.entries.filter(([key]) => !entries.has(key));
+    const addedBests = incoming.bests.filter(([id]) => !bests.has(id));
+    if (addedBests.length) {
+      const before = storage.getItem(importedBests);
+      const after = JSON.stringify([...asJson(before ?? '[]'), ...addedBests].sort());
+      writes.push([importedBests, after, before]);
+    }
+    return { conflicts, writes };
+  }
+
+  function writePlan(storage, writes) {
+    for (const [key, value, previous = null] of writes) {
+      const current = storage.getItem(key);
+      if (current === value) continue;
+      if (current !== previous) throw Error('Save changed during restore');
+      storage.setItem(key, value);
+      if (storage.getItem(key) !== value) throw Error('Save could not be read back');
+    }
+  }
+
+  function openStore(factory, name) {
+    return new Promise((resolve, reject) => {
+      const request = factory.open(name, 1);
+      const timeout = setTimeout(() => reject(Error('Save storage timed out')), 1500);
+      request.onupgradeneeded = () => request.result.createObjectStore('saves');
+      request.onerror = () => { clearTimeout(timeout); reject(request.error); };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        clearTimeout(timeout);
+        resolve(db);
+      };
+    });
+  }
+
+  function update(db, name, edit) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('saves', edit ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('saves');
+      const request = store.get(name);
+      let result;
+      request.onsuccess = () => {
+        try {
+          result = edit ? edit(request.result) : request.result;
+          if (!edit || result === undefined) return;
+          if (result === null) store.delete(name);
+          else store.put(result, name);
+        } catch (error) {
+          tx.abort();
+          reject(error);
+        }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error || Error('Save transaction failed'));
+    });
+  }
+
+  return { clean, read, restorePlan, writePlan, openStore, update, limit, importedBests };
+}, ["https://p0lytrac.pages.dev"]);</script>
+    <script>
+      window.polytrackModConfiguration = {"modName":"PolyTrack Ranked","author":"StaticQuasar931"};
+      window.__p0lytracAddModCredits = warning => {
+        const credits = document.getElementById('p0lytrac-mod-credits').content.cloneNode(true);
+        if (window.parent !== window) credits.querySelector('a[href="./about/"]').remove();
+        warning.append(credits);
+      };
+    </script>
+    <meta name="robots" content="noindex, nofollow">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#202d60">
+    <meta name="polytrack-snapshot" content="./public-snapshots103/">
+    <meta name="polytrack-events-package" content='{"generation":103,"indexSha256":"880a356673944ba907eb549e82e86f7764f5b1b26eb0d18774abeafbe3a6cd39"}'>
+<meta name="polytrack-snapshot-publication" content='{"generation":103,"publishedAt":1797130588184}'>
+
+    <title>PolyTrack 0.6.3 Ranked | Events and Leaderboards</title>
+
+    <meta name="author" content="Kodub; community additions by StaticQuasar931">
+    <link rel="icon" type="image/svg+xml" href="./images/icon.svg">
+    <link rel="shortcut icon" type="image/svg+xml" href="./images/icon.svg">
+    <link rel="apple-touch-icon" href="./images/icon.svg">
+
+    <link rel="preload" href="./forced_square.woff2" as="font" type="font/woff2" crossorigin="anonymous">
+    <link rel="preload" href="./images/logo.svg" as="image" type="image/svg+xml">
+    <link rel="preload" href="./images/discord.svg" as="image" type="image/svg+xml">
+    <link rel="stylesheet" href="./events/events.css?v=479" data-event-css integrity="sha256-ZppKC2UDfHENSSz19BxcM2skEkVs20Vx7TRXepVeg9c=">
+    <link rel="stylesheet" href="./home-ui.css?v=479" data-home-ui-css integrity="sha256-aDu44JbphDQiAYSiFLCwa8hFR1GS6wysh3MaIHCjXk8=">
+    <link rel="stylesheet" href="./tools/achievement-journal.css?v=479" data-profile-achievements-css integrity="sha256-G3JMNB4gLnCciVgP0diLSBHc611MwOvJKYH0fuHHV1Q=">
+    <link rel="stylesheet" href="./tools/racer-studio-polish.css?v=479" data-studio-polish-css integrity="sha256-9O3s2c7JaNpUdSmhKYLkwjoJte3FYunDVrf5v1u8/v4=">
+    <link rel="stylesheet" href="./responsive-ui.css?v=479" data-responsive-ui-css integrity="sha256-GKYg9bVmvdVgFmNCsG7dfxE9iG35sAKiEmufzYNhrSY=">
+    <link rel="stylesheet" href="./practice-responsive.css?v=479" data-practice-ui-css integrity="sha256-NASwgcOE9J1gMVJL0MC4EMSQsfMt/QQcv6BeLPOpL48=">
+    <script type="module" src="./tools/responsive-ui.mjs?v=479" integrity="sha256-Eh+pcQfKQiEiZWALGAekhXB5jdmVLwCec9oWgTUZoqs="></script>
+    <link rel="stylesheet" href="./help-controls.css?v=479" integrity="sha256-sL4CjF/HvwxZwdIsVVjrDDo+ky3rlfTHxi5vwevv4l0=">
+    <link rel="modulepreload" href="./tools/help-controls.mjs?v=468" integrity="sha256-WWNuGoo94Bac4EUJG4SmRuhTnTz/y6LlD+Rl46qi+X4=">
+    <link rel="modulepreload" href="./events/client.mjs?v=479" integrity="sha256-OQXJf9ZvxIKRTUdfj29Lf7K2q0sj8PyHIE2pkxwEMKE=">
+    <link rel="modulepreload" href="./events/kodub-weekly.mjs" integrity="sha256-dlfQ5psDUBA2yeqLc0yVqiZ+A0Tqng4E93yEXuhd8vY=">
+    <link rel="manifest" href="./manifest.json">
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      const analyticsSafeUrl = value => {
+        try {
+          const url = new URL(value);
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+          return url.origin + url.pathname;
+        } catch {
+          return '';
+        }
+      };
+      const analyticsPageLocation = analyticsSafeUrl(location.href) || location.origin + location.pathname;
+      const analyticsPageReferrer = analyticsSafeUrl(document.referrer);
+      const analyticsAllowed = location.origin === 'https://staticquasar931.github.io'
+        && /^\/PolyTrack-0\.6\.3-Ranked(?:\/|$)/.test(location.pathname)
+        || location.protocol === 'https:' && /^n-ubvj6uzey5gp44qz2gmscy7oux2l5p53a4jiw2q-[0-3]lu-script\.googleusercontent\.com$/.test(location.hostname);
+      window.__polytrackAnalyticsAllowed = analyticsAllowed;
+      window.__polytrackAnalyticsDeployment = location.hostname === 'staticquasar931.github.io' ? 'github' : 'google_embed';
+      if (analyticsAllowed) {
+      const analyticsScript = document.createElement('script');
+      analyticsScript.async = true;
+      analyticsScript.src = 'https://www.googletagmanager.com/gtag/js?id=G-QXB7CHLEDT';
+      document.head.appendChild(analyticsScript);
+      gtag('js', new Date());
+      gtag('config', 'G-QXB7CHLEDT', {
+        cookie_domain: location.hostname,
+        page_location: analyticsPageLocation,
+        page_referrer: analyticsPageReferrer
+      });
+      }
+    </script>
+
+    <style>
+      @font-face{font-family:ForcedSquare;src:url('./forced_square.woff2') format('woff2');font-display:swap}
+      :root{
+        --brand:#9ad0ff;
+      }
+      html, body{ margin:0; height:100%; background:#000; color:#eaf4ff; font-family:ForcedSquare,system-ui,sans-serif; }
+      body{ overflow:hidden; }
+      #ptStartupFailure{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:8100;
+        max-width:min(420px,calc(100% - 32px));box-sizing:border-box;padding:12px 16px;
+        border-left:3px solid #ffc963;background:#172440;color:#f5f8ff;font:15px/1.45 system-ui,sans-serif}
+      #ptStartupFailure p{margin:0}
+      #ptStartupFailure button{min-height:44px;color:#fff;background:none;border:0;font:inherit;text-decoration:underline;text-underline-offset:.25em;cursor:pointer}
+      #ptStartupFailure button:focus-visible{outline:2px solid #ffc963;outline-offset:3px}
+
+      #staticMenu{
+        position:fixed; left:12px; top:12px; z-index:9999;
+        display:none; gap:0; align-items:stretch; user-select:none;
+        padding:0;
+        color:#dceaff;
+        font-size:11px; animation:menuEnter .28s ease .08s both;
+        font-family: ForcedSquare, system-ui, sans-serif !important;
+        font-weight: 700 !important;
+        letter-spacing: .1px;
+        text-rendering: geometricPrecision;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      #staticMenu a{
+        display:flex;align-items:center;
+        min-height:28px;padding:0 10px;
+        color:#eaf4ff;
+        background:rgba(30,45,91,.9);
+        border-left:3px solid #86c9ff;
+        clip-path:polygon(0 0,100% 0,calc(100% - 6px) 100%,0 100%);
+        letter-spacing:.55px;
+        font-weight:normal !important;
+        text-decoration:none;
+        font-family: ForcedSquare, system-ui, sans-serif !important;
+      }
+      @keyframes menuEnter{ from{opacity:0; transform:translateY(-8px)} to{opacity:1; transform:translateY(0)} }
+
+      @media (max-width:600px){
+        #staticMenu{ left:8px;top:8px;font-size:12px }
+        #staticMenu a{min-height:27px;padding:0 8px}
+      }
+    </style>
+
+    <script>
+      window.POLYTRACK_TURN_BROKER_URL='https://polytrack-turn-broker.staticquasar931.workers.dev/turn';
+      window.POLYTRACK_DIRECT_PUBLIC_READS=false;
+      window.POLYTRACK_RANKED_BROKER_URL='https://polytrack-ranked-worker.staticquasar931.workers.dev';
+      window.addEventListener('error',function startupScriptFailed(event){
+        if(!event.target?.matches?.('script[data-pt-boot-critical]'))return;
+        function showFailure(){
+          const notice=document.getElementById('ptStartupFailure');
+          notice.hidden=false;
+          notice.querySelector('[role="alert"]').textContent='The game could not load. Retrying will not clear your saves.';
+        }
+        if(document.getElementById('ptStartupFailure'))showFailure();
+        else document.addEventListener('DOMContentLoaded',showFailure,{once:true});
+      },true);
+    </script>
+    <script defer="defer" src="./error_screen.bundle.js" integrity="sha256-HyBLgvjNnOdQuI69kWI69uKmFm1xYOSR4zapZIabdfw="></script>
+    <script defer="defer" data-pt-boot-critical src="./public-name-policy.js?v=479" integrity="sha256-gLBJ2lVJZ7DQk1eaAH6wCDmSmsLOkqlGi54YVQG+I74="></script>
+    <script defer="defer" data-pt-boot-critical src="./polytrack_062_patch.js?v=479" integrity="sha256-W5cJupkytgND2qQRD2LAD+PYFf3UQVQSA+FhMdDVnVs="></script>
+    <script defer="defer" data-pt-boot-critical src="./main.bundle.js?v=479" integrity="sha256-sr7vn+1SwadUUULgS0r2izM8xmiE/luRgPyWANcVKkk="></script>
+    <style>
+    .leaderboard-ui:has(> .container > :is(.loading-spinner-container, .error-message)) > .total-players { visibility: hidden; }
+  </style>
+  </head>
+
+  <body>
+    <template id="p0lytrac-mod-credits"><p id="p0lytrac-attribution">Original game by <a href="https://www.kodub.com/games/polytrack" target="_blank" rel="noopener noreferrer">Kodub.com</a>. This unofficial release has no affiliation, endorsement or sponsorship from Kodub.com, CrazyGames, Poki or itch.io. <a href="./about/">About this edition</a></p></template>
+    <aside id="ptStartupFailure" aria-label="Startup failure" hidden>
+      <p role="alert"></p>
+      <button type="button" onclick="window.__polytrackExitGuard?.allowReload();location.reload()">Retry startup</button>
+    </aside>
+    <canvas id="screen"></canvas>
+    <div id="ui"></div>
+    <div id="transition-layer"></div>
+    
+
+    <script type="module" src="./tools/exit-guard.mjs?v=479" integrity="sha256-5fsmKM+lbLSO6vXwOzsroezmLi9WWPteLsbBdhspdY8="></script>
+    <div id="staticMenu" role="region" aria-label="StaticQuasar menu">
+      <a href="https://sites.google.com/view/staticquasar931/gm3z" target="_blank" rel="noopener">STATIC / GAMES</a>
+    </div>
+
+    <script>
+
+
+      (function(){
+        const idsToToggle = ["staticMenu"];
+        let seq = [];
+        const target = ["y","u","i"];
+        function toggle(){
+          idsToToggle.forEach(id => {
+            const el = document.getElementById(id);
+            if(!el) return;
+            const isHidden = (el.style.display === "none" || getComputedStyle(el).display === "none");
+            el.style.display = isHidden ? "flex" : "none";
+          });
+        }
+        window.addEventListener("keydown", e => {
+          if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
+              e.target?.isContentEditable || e.target?.closest?.('input,textarea,select,[role="textbox"]')) {
+            seq = [];
+            return;
+          }
+          seq.push(String(e.key || "").toLowerCase());
+          if (seq.length > 3) seq.shift();
+          if (seq.join("") === target.join("")) toggle();
+        });
+      })();
+    </script>
+
+    <noscript>PolyTrack Static Ranked builds on Kodub's racing game. JavaScript is required to play. Read <a href="./about/">about this edition</a> for its features and attribution. <a href="https://www.crazygames.com/game/polytrack">Play the official game on CrazyGames</a>. This unofficial release has no affiliation, endorsement or sponsorship from Kodub.com, CrazyGames, Poki or itch.io.</noscript>
+    <script>
+      (function(){
+        const menu = document.getElementById('staticMenu');
+        if (!menu) return;
+
+        function isVisible(el){
+          if (!el) return false;
+          const style = getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || '1') < 0.05) return false;
+          const rect = el.getBoundingClientRect();
+          return rect.width > 20 && rect.height > 20;
+        }
+
+        function inLobby(){
+          const menuRoot = document.querySelector('.menu-ui, .menu');
+          const mainButtons = document.querySelector('.main-buttons-container');
+          const play = mainButtons && Array.from(mainButtons.querySelectorAll('button,a')).find((button)=>/play/i.test(`${button.textContent||''} ${Array.from(button.querySelectorAll('img')).map((image)=>image.src||'').join(' ')}`));
+          return isVisible(menuRoot) && isVisible(mainButtons) && isVisible(play);
+        }
+
+        const uiRoot = document.getElementById('ui');
+        let syncQueued = false;
+        let visualObserver;
+
+        function syncLobbyWidgets(){
+          const lobby = inLobby();
+          const display = lobby ? 'flex' : 'none';
+          if (menu.style.display !== display) menu.style.display = display;
+        }
+
+        function queueSync(){
+          if (syncQueued) return;
+          syncQueued = true;
+          const flush = () => {
+            syncQueued = false;
+            syncLobbyWidgets();
+            bindVisualObserver();
+          };
+          requestAnimationFrame(flush);
+        }
+
+        function bindVisualObserver(){
+          if (!visualObserver) return;
+          visualObserver.disconnect();
+          const buttons = document.querySelector('.main-buttons-container');
+          const play = buttons && Array.from(buttons.querySelectorAll('button,a')).find((button)=>/play/i.test(`${button.textContent||''} ${Array.from(button.querySelectorAll('img')).map((image)=>image.src||'').join(' ')}`));
+          [document.querySelector('.menu-ui, .menu'), buttons, play]
+            .filter(Boolean)
+            .forEach((target) => visualObserver.observe(target, {
+              subtree: false,
+              attributes: true,
+              attributeFilter: ['class', 'style', 'hidden', 'aria-hidden']
+            }));
+        }
+
+        syncLobbyWidgets();
+        const structureObserver = new MutationObserver((records) => {
+          const menuStructure = '.menu-ui, .menu, .main-buttons-container';
+          const changed = records.some((record) =>
+            record.target.matches?.('.main-buttons-container') ||
+            [...record.addedNodes, ...record.removedNodes].some((node) =>
+              node.nodeType === Node.ELEMENT_NODE &&
+              (node.matches?.(menuStructure) || node.querySelector?.(menuStructure))
+            )
+          );
+          if (changed) queueSync();
+        });
+        structureObserver.observe(uiRoot || document.body, {
+          subtree: true,
+          childList: true
+        });
+        visualObserver = new MutationObserver(queueSync);
+        bindVisualObserver();
+        window.addEventListener('focus', queueSync);
+        window.addEventListener('sq-preferences-changed', queueSync);
+        window.addEventListener('pageshow', queueSync);
+        window.addEventListener('resize', queueSync);
+        document.addEventListener('animationend',event=>{
+          if(event.target?.matches?.('.menu-ui,.menu,.main-buttons-container,.main-buttons-container *'))queueSync();
+        },true);
+        document.addEventListener('transitionend',event=>{
+          if(event.target?.matches?.('.menu-ui,.menu,.main-buttons-container,.main-buttons-container *'))queueSync();
+        },true);
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,133 @@
+.car-workshop-tabs{display:flex!important;flex-wrap:nowrap!important;align-items:stretch;overflow-x:auto;gap:6px}
+.car-workshop-tabs>.car-workshop-launcher{white-space:nowrap}
+.car-workshop-launcher svg.button-icon{width:1em;height:1em;vertical-align:middle}
+.customization-panel-ui>.car-cosmetic-workshop.panel.options-panel{
+ display:flex;flex-direction:column;align-items:stretch;top:64px;right:0;bottom:auto;left:auto;z-index:5;
+ container:workshop-rail / size;
+ box-sizing:border-box;width:var(--workshop-width,332px);height:var(--workshop-height,calc(100% - 128px));
+ transform:scale(var(--workshop-scale,1));transform-origin:top right;
+ overflow:hidden;background:#212b58;color:#edf4ff;font:16px/1.25 ForcedSquare,sans-serif;
+ border-inline-start:1px solid #4a5c84;
+}
+.car-cosmetic-workshop[hidden],.car-workshop-launcher[hidden],.car-cosmetic-workshop [hidden]{display:none!important}
+.car-workshop-active .customization-panel-ui>:not(.tab-bar,.car-cosmetic-workshop){visibility:hidden;pointer-events:none}
+.car-cosmetic-workshop header,.car-cosmetic-workshop footer{flex:none;padding:12px 14px;background:#26335f}
+.car-cosmetic-workshop header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.car-cosmetic-workshop h2{font-size:24px;margin:0}
+.car-cosmetic-workshop p{font:14px/1.4 sans-serif;margin:0}
+.car-cosmetic-workshop p:empty{display:none}
+.car-cosmetic-workshop button{min-width:0;min-height:42px;color:#edf4ff;background:#15234f;border:1px solid #516587;cursor:pointer;font:inherit}
+.car-cosmetic-workshop button:hover:not(:disabled){background:#304874}
+.car-cosmetic-workshop button:disabled{opacity:.58;cursor:not-allowed}
+.car-cosmetic-workshop :focus-visible,.car-workshop-launcher:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.car-cosmetic-workshop [data-close]{display:grid;place-items:center;flex:0 0 42px}
+.car-cosmetic-workshop [data-close] svg{width:23px;height:23px}
+.car-cosmetic-workshop [data-categories]{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:5px 14px 12px;background:#26335f;border-bottom:1px solid #52678f}
+.car-cosmetic-workshop [role=tab]{font-size:15px;padding:0 2px}
+.car-cosmetic-workshop [role=tab][aria-selected=true],.car-sticker-buttons [aria-pressed=true],.car-sticker-slots [aria-pressed=true]{background:#334b77;border-color:#a5e2f1}
+.car-cosmetic-workshop [data-choices]{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;touch-action:pan-y;padding:14px}
+.car-cosmetic-workshop fieldset{min-width:0;border:0;padding:0;margin:0}
+.car-cosmetic-workshop legend{padding:0 0 10px;font-size:18px}
+.car-workshop-swatches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.car-workshop-swatches>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:108px;padding:9px 4px;text-align:center;font:600 15px/1.18 sans-serif;overflow-wrap:anywhere}
+.car-workshop-swatches svg{width:58px;height:58px;color:#c1dbf3}
+.car-workshop-swatches small{font:12px/1.1 sans-serif;color:#e4c89f}
+.car-workshop-swatches [data-locked=true]{background:#222b43;border-color:#59617a;color:#cad1dd}
+.car-workshop-swatches [data-locked=true] svg{opacity:.8}
+.car-workshop-swatches [aria-pressed=true]{background:#334b77;border-color:#e1f6ff;box-shadow:inset 0 0 0 1px #edf7ff}
+.car-workshop-swatches>button[data-option-category=sticker] svg{background:#263a61;border:1px solid #596e95;padding:5px;box-sizing:border-box}
+.car-sticker-slots{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 12px}
+.car-sticker-slots button,.car-sticker-buttons button{font:600 14px/1.15 sans-serif;padding:2px}
+.car-sticker-slots button{display:grid;justify-items:center;align-content:center;gap:2px;min-height:49px}
+.car-sticker-slots small{color:#c1d6ee;font:12px/1.15 sans-serif;overflow-wrap:anywhere}
+.car-sticker-layout{display:grid;gap:5px;margin-bottom:13px}
+.car-sticker-layout label{color:#d8e6fa;font:600 14px/1.2 sans-serif}
+.car-sticker-layout label:not(:first-child){margin-top:6px}
+.car-sticker-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.car-sticker-buttons.position{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.car-sticker-buttons.position button{min-height:58px;display:grid;grid-template-rows:30px auto;place-items:center;gap:1px;padding:4px 1px;font-size:12px}
+.car-sticker-buttons.position svg{width:30px;height:30px}
+.car-workshop-swatches .car-workshop-mesh{display:block;width:100%;max-width:152px;aspect-ratio:120/78;object-fit:contain;border:1px solid #506693;box-sizing:border-box}
+.car-workshop-swatches>button:has(.car-workshop-mesh){min-height:116px;padding:6px}
+.car-cosmetic-workshop footer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 8px;border-top:1px solid #52678f}
+.car-cosmetic-workshop footer p{grid-column:1/-1;color:#ffe0a1}
+.car-cosmetic-workshop [data-save-state]{color:#a8e7d1;font:600 13px/1.3 sans-serif}
+.car-cosmetic-workshop[data-dirty=true] [data-save-state]{color:#ffe0a1}
+.car-cosmetic-workshop [data-use]{padding-inline:10px;font-size:14px}
+@media(max-width:650px) and (orientation:portrait){
+ .car-cosmetic-workshop header,.car-cosmetic-workshop footer,.car-cosmetic-workshop [data-choices]{padding:8px}
+ .car-cosmetic-workshop [data-categories]{padding:3px 8px 8px}
+ .car-cosmetic-workshop h2{font-size:19px}
+ .car-cosmetic-workshop [role=tab],.car-sticker-slots button,.car-sticker-buttons button{font-size:12px}
+ .car-workshop-swatches>button{min-height:84px;font-size:13px}
+ .car-workshop-swatches svg{width:44px;height:44px}
+}
+@media(max-height:460px) and (orientation:landscape){
+ .car-cosmetic-workshop header,.car-cosmetic-workshop footer{padding-block:4px}
+ .car-cosmetic-workshop [data-categories]{padding-block:3px 5px}
+ .car-cosmetic-workshop [role=tab]{min-height:34px}
+ .car-cosmetic-workshop [data-choices]{padding-block:8px}
+}
+
+.car-cosmetic-workshop [data-number-editor]{display:flex;align-items:center;justify-content:space-between;gap:7px;margin-bottom:12px;color:#d8e6fa;font:600 14px/1.2 sans-serif}
+.car-cosmetic-workshop [data-number-editor] input{min-height:42px;width:4ch;box-sizing:content-box;padding:0 8px;background:#15234f;border:1px solid #a5e2f1;color:#f4f9ff;text-align:center;font:inherit;font-variant-numeric:tabular-nums}
+.car-workshop-swatches [data-tier=silver] svg path{fill:#7f9bb7;stroke:#e0efff}
+.car-workshop-swatches [data-tier=bronze] svg path{fill:#a86b40;stroke:#ffd0a3}
+
+.car-cosmetic-workshop [data-rank-note]{margin:0 0 12px;padding:9px 10px;background:#153e49;border-left:3px solid #66dfc8;color:#e4fffb}
+
+.car-cosmetic-workshop [role=status]{
+ grid-column:1/-1;max-height:140px;overscroll-behavior:contain;overflow:auto;touch-action:pan-y;
+ min-width:0;scrollbar-width:thin;overflow-wrap:anywhere;
+}
+.car-cosmetic-workshop [role=status]:not(:has(p:not(:empty))){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.car-cosmetic-workshop [role=status] p+p:not(:empty){margin-top:4px}
+.car-cosmetic-workshop [role=status] p:empty+p{margin-top:0}
+.car-cosmetic-workshop [data-categories] button:active{background:#41629a}
+@container workshop-rail (max-height:500px){
+ .car-cosmetic-workshop header{position:absolute;top:5px;right:5px;padding:0;z-index:1}
+ .car-cosmetic-workshop h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .car-cosmetic-workshop [data-close]{width:38px;min-height:38px;flex-basis:38px;padding:0}
+ .car-cosmetic-workshop [data-categories]{gap:4px;padding:5px 48px 5px 6px}
+ .car-cosmetic-workshop [role=tab]{min-height:33px;padding-inline:0;font-size:14px}
+ .car-cosmetic-workshop [data-choices]{padding:6px 8px}
+ .car-cosmetic-workshop legend{font-size:16px;padding-bottom:5px}
+ .car-cosmetic-workshop footer{padding:4px 7px;gap:4px 6px}
+ .car-cosmetic-workshop [data-save-state]{font-size:12px;line-height:1.25}
+ .car-cosmetic-workshop [data-use]{min-height:36px;font-size:13px;padding-inline:7px}
+ .car-cosmetic-workshop [role=status]{max-height:min(92px,25cqh)}
+ .car-cosmetic-workshop [role=status] p{font-size:13px;line-height:1.22}
+ .car-workshop-swatches>button,.car-workshop-swatches>button:has(.car-workshop-mesh){min-height:84px;padding:4px;gap:3px}
+ .car-workshop-swatches .car-workshop-mesh{max-height:56px}
+ .car-workshop-swatches svg{width:40px;height:40px}
+}
+@container workshop-rail (max-width:260px){
+ .car-cosmetic-workshop [role=tab]{font-size:12px}
+}
+
+@container workshop-rail (max-height:370px){
+ .car-workshop-swatches{grid-template-columns:minmax(0,1fr);gap:5px}
+ .car-workshop-swatches>button,.car-workshop-swatches>button:has(.car-workshop-mesh){
+  display:grid;grid-template-columns:58px minmax(0,1fr);column-gap:7px;row-gap:2px;
+  min-height:54px;padding:5px 6px;align-content:center;text-align:left;font-size:14px
+ }
+ .car-workshop-swatches>button>span,.car-workshop-swatches>button>small{grid-column:2}
+ .car-workshop-swatches .car-workshop-mesh,.car-workshop-swatches svg{grid-column:1;grid-row:1/3;align-self:center;justify-self:center}
+ .car-workshop-swatches>button[aria-pressed=true][data-locked=true] small{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .car-workshop-swatches>button>small:empty{display:none}
+}
+
+@container workshop-rail (max-width:208px) and (max-height:500px){
+ .car-cosmetic-workshop [data-categories]{padding-inline:4px 40px;gap:3px;grid-template-columns:1.23fr 1fr 1.1fr}
+ .car-cosmetic-workshop [role=tab]{font-size:11px}
+ .car-cosmetic-workshop header{right:4px}
+ .car-cosmetic-workshop [data-close]{width:32px;min-height:34px;flex-basis:32px}
+ .car-cosmetic-workshop [data-use]{padding-inline:5px;font-size:12px}
+}
+@container workshop-rail (max-height:250px){
+ .car-cosmetic-workshop [data-categories]{padding-block:2px;row-gap:2px}
+ .car-cosmetic-workshop [role=tab]{min-height:32px}
+ .car-cosmetic-workshop footer{padding-block:2px;row-gap:2px}
+ .car-cosmetic-workshop [data-use]{min-height:32px}
+ .car-cosmetic-workshop [role=status]{max-height:40px}
+}
